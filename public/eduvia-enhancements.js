@@ -454,6 +454,38 @@
     });
   }
 
+  let deferredInstallPrompt = null;
+  window.addEventListener("beforeinstallprompt", (e) => {
+    e.preventDefault();
+    deferredInstallPrompt = e;
+    renderFloatingBar();
+  });
+
+  function handleInstallClick() {
+    if (deferredInstallPrompt) {
+      deferredInstallPrompt.prompt();
+      deferredInstallPrompt.userChoice.finally(() => {
+        deferredInstallPrompt = null;
+        renderFloatingBar();
+      });
+      return;
+    }
+    openModal((modal) => {
+      modal.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <h2>Uygulamayı İndir / Kur</h2>
+          <button class="eduvia-ext-btn secondary" id="inst-close">Kapat</button>
+        </div>
+        <div class="eduvia-card" style="font-size:13px;line-height:1.6;">
+          <div><strong>Bilgisayar (Chrome / Edge):</strong> Sağ üstte adres çubuğundaki <em>"Yükle"</em> simgesine veya <strong>⋮ → Kaydet ve paylaş → EDUVİA'yı yükle</strong> menüsüne tıklayın.</div>
+          <div style="margin-top:8px;"><strong>Android (Chrome):</strong> Sağ üstte <strong>⋮ → Uygulamayı yükle / Ana ekrana ekle</strong> seçeneğine dokunun.</div>
+          <div style="margin-top:8px;"><strong>iPhone / iPad (Safari):</strong> Alt menüden <strong>Paylaş</strong> simgesine dokunup <strong>Ana Ekrana Ekle</strong>'yi seçin.</div>
+        </div>
+      `;
+      modal.querySelector("#inst-close").onclick = closeModal;
+    });
+  }
+
   function renderFloatingBar() {
     let bar = document.getElementById("eduvia-ext-bar");
     if (!bar) {
@@ -463,8 +495,12 @@
     }
     const me = getMe();
     if (!me) {
-      bar.innerHTML = `<button class="eduvia-ext-btn" id="btn-open-reg">Öğrenci Hesabı Oluştur</button>`;
+      bar.innerHTML = `
+        <button class="eduvia-ext-btn" id="btn-open-reg">Öğrenci Hesabı Oluştur</button>
+        <button class="eduvia-ext-btn secondary" id="btn-install-app">Uygulamayı İndir</button>
+      `;
       bar.querySelector("#btn-open-reg").onclick = openRegisterModal;
+      bar.querySelector("#btn-install-app").onclick = handleInstallClick;
       return;
     }
 
@@ -472,11 +508,13 @@
       <button class="eduvia-ext-btn" id="btn-open-hw">Ödevler & Etkinlikler</button>
       <button class="eduvia-ext-btn secondary" id="btn-open-pdfs">PDF Kitaplar</button>
       ${me.role === "admin" ? `<button class="eduvia-ext-btn secondary" id="btn-open-logs">Admin Logları</button>` : ""}
+      <button class="eduvia-ext-btn secondary" id="btn-install-app">Uygulamayı İndir</button>
     `;
     bar.querySelector("#btn-open-hw").onclick = openHomeworkModal;
     bar.querySelector("#btn-open-pdfs").onclick = openPdfsModal;
     const logsBtn = bar.querySelector("#btn-open-logs");
     if (logsBtn) logsBtn.onclick = openLogsModal;
+    bar.querySelector("#btn-install-app").onclick = handleInstallClick;
   }
 
   if (document.readyState === "loading") {
