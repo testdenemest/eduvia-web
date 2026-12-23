@@ -1,0 +1,126 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: eduvia_sync
+    // Document ID: {docId}
+    //   - Format: ^[a-zA-Z0-9_:-]{1,120}$ (e.g., "users" or user-scoped state keys)
+    // Fields:
+    //   - value: string (required, size <= 900000) - serialized app sync payload
+    //   - updatedAt: timestamp | number (required, if number then >= 0) - sync timestamp
+    //
+    // All other collections are denied by default.
+    //
+    // ===============================================================
+    // SECURITY NOTICE (Prototype / Pre-Firebase-Auth Mode)
+    // ===============================================================
+    // Eduvia currently uses a lightweight client-side login ("users" list
+    // synced inside eduvia_sync) without Firebase Authentication enabled.
+    // Because request.auth is null in this mode, these rules enforce strict
+    // collection scoping, document ID format validation, strict schema
+    // enforcement, and payload size limits to prevent arbitrary collection
+    // abuse and 1MB+ document DoS attacks.
+    //
+    // IMPORTANT: Once Firebase Authentication is enabled:
+    //   1. Require `isAuthenticated()` (`request.auth != null`) on all
+    //      `eduvia_sync` reads and writes.
+    //   2. Enforce role-based access control (RBAC) using trusted Custom
+    //      Claims (`request.auth.token.role in ['admin', 'teacher', 'student']`)
+    //      rather than client-supplied role fields.
+    //   3. Scope user-specific sync documents to `isOwner(userId)` and
+    //      separate any PII into owner-only documents (never expose PII in
+    //      shared or blanket-authenticated collections).
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated (ready for Firebase Auth migration)
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if user is owner based on document's uid field
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    // Verify UID hasn't been tampered with on create
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate eduvia_sync document ID format (1-120 safe characters)
+    function isValidSyncDocId(docId) {
+      return docId is string && docId.matches('^[a-zA-Z0-9_:-]{1,120}$');
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in BOTH create and update)
+    // ===============================================================
+
+    function isValidSyncDoc(data) {
+      return hasOnlyAllowedFields(['value', 'updatedAt']) &&
+             hasRequiredFields(['value', 'updatedAt']) &&
+             data.value is string &&
+             data.value.size() <= 900000 &&
+             (
+               data.updatedAt is timestamp ||
+               (data.updatedAt is number && data.updatedAt >= 0)
+             );
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    match /eduvia_sync/{docId} {
+      // TODO (Firebase Auth): Change to `isAuthenticated() && isValidSyncDocId(docId)`
+      // and enforce ownership / role-based checks (`request.auth.token.role`).
+      allow read: if isValidSyncDocId(docId);
+
+      // Enforce document ID format and strict payload validation on both create and update
+      allow create: if isValidSyncDocId(docId) && isValidSyncDoc(request.resource.data);
+      allow update: if isValidSyncDocId(docId) && isValidSyncDoc(request.resource.data);
+
+      // Prevent unauthenticated deletion of shared sync documents
+      allow delete: if false;
+    }
+
+    // ===============================================================
+    // Default Deny All Other Collections
+    // ===============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
